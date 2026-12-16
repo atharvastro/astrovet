@@ -1,0 +1,6 @@
+astroquery
+astropy
+requests
+python-dotenv
+streamlit
+pandas

@@ -1,0 +1,1 @@
+"""AstroVet core package."""
