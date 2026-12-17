@@ -2,6 +2,7 @@
 import logging
 import math
 from typing import Any, Dict, List
+from unittest import result
 
 from astroquery.gaia import Gaia
 from astroquery.utils.tap.core import TapPlus
@@ -143,20 +144,42 @@ def vet_disk_detective(ra: float, dec: float) -> Dict[str, Any]:
 
     inner_rows = []
     outer_rows = []
+    detected_sources: List[Dict[str, Any]] = []
     outer_neighbors: List[Dict[str, float]] = []
 
     for r in table:
         sep = _safe_float(r["sep_arcsec"])
         if sep is None:
             continue
+        src_id = str(r["source_id"]) if "source_id" in r.colnames else "Unknown"
+        s_ra = _safe_float(r["ra"])
+        s_dec = _safe_float(r["dec"])
+        g_m = _safe_float(r["phot_g_mean_mag"])
+        s_plx = _safe_float(r["parallax"])
+        s_ruwe = _safe_float(r["ruwe"])
+
         if sep <= INNER_CIRCLE_RADIUS:
+            zone = "Primary Target (0\"–5\")" if len(inner_rows) == 0 else "Inner Companion (0\"–5\")"
             inner_rows.append(r)
         elif sep <= OUTER_CIRCLE_RADIUS:
+            zone = "Outer Neighbor (5\"–15\")"
             outer_rows.append(r)
-            n_ra = _safe_float(r["ra"])
-            n_dec = _safe_float(r["dec"])
-            if n_ra is not None and n_dec is not None:
-                outer_neighbors.append({"ra": n_ra, "dec": n_dec, "sep_arcsec": sep})
+            if s_ra is not None and s_dec is not None:
+                outer_neighbors.append({"ra": s_ra, "dec": s_dec, "sep_arcsec": sep})
+        else:
+            continue
+
+        detected_sources.append({
+            "Role / Zone": zone,
+            "Gaia DR3 Source ID": f"Gaia DR3 {src_id}",
+            "Separation (arcsec)": round(sep, 2),
+            "RA (deg)": round(s_ra, 6) if s_ra is not None else None,
+            "Dec (deg)": round(s_dec, 6) if s_dec is not None else None,
+            "G Mag": round(g_m, 2) if g_m is not None else None,
+            "Parallax (mas)": round(s_plx, 3) if s_plx is not None else None,
+            "RUWE": round(s_ruwe, 2) if s_ruwe is not None else None,
+            "Catalog Provenance": "ESA Gaia DR3 (gaiadr3.gaia_source)",
+        })
 
     n_inner = len(inner_rows)
     n_outer = len(outer_rows)
@@ -167,11 +190,13 @@ def vet_disk_detective(ra: float, dec: float) -> Dict[str, Any]:
         "dec": dec,
         "target_ra": ra,
         "target_dec": dec,
+        "target_sep_arcsec": None,
         "inner_radius_arcsec": INNER_CIRCLE_RADIUS,
         "outer_radius_arcsec": OUTER_CIRCLE_RADIUS,
         "n_sources_in_5arcsec": n_inner,
         "n_extra_inner": max(0, n_inner - 1),
         "n_sources_5_to_15arcsec": n_outer,
+        "detected_sources": detected_sources,
         "outer_neighbors": outer_neighbors,
         "nearest_outer_arcsec": nearest_outer,
         "parallax": None,
@@ -204,6 +229,7 @@ def vet_disk_detective(ra: float, dec: float) -> Dict[str, Any]:
 
     result["target_ra"] = t_ra
     result["target_dec"] = t_dec
+    result["target_sep_arcsec"] = _safe_float(row["sep_arcsec"])
     result["parallax"] = parallax
     result["parallax_error"] = parallax_error
     result["ruwe"] = ruwe
@@ -219,13 +245,31 @@ def vet_disk_detective(ra: float, dec: float) -> Dict[str, Any]:
         ("phot_bp_mean_mag", "phot_bp_mean_flux_over_error", "bp_mag", "bp_mag_err"),
         ("phot_rp_mean_mag", "phot_rp_mean_flux_over_error", "rp_mag", "rp_mag_err"),
     ]:
+
         m_val = _safe_float(row[mag_col])
         snr_val = _safe_float(row[snr_col])
+
         result[out_mag] = m_val
+
         if m_val is not None and snr_val is not None and snr_val > 0:
             result[out_err] = 1.085736 / snr_val
 
-    cls = classify_disk_astrometry(n_inner, n_outer, parallax, parallax_error, ruwe, gal_prob)
-    result.update(cls)
-    log_audit("disk_vet", f"RA={ra}, Dec={dec}", result["verdict"], result)
-    return result
+        cls = classify_disk_astrometry(
+            n_inner,
+            n_outer,
+            parallax,
+            parallax_error,
+            ruwe,
+            gal_prob
+        )
+
+        result.update(cls)
+
+        log_audit(
+            "disk_vet",
+            f"RA={ra}, Dec={dec}",
+            result["verdict"],
+            result
+        )
+
+        return result

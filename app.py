@@ -205,7 +205,10 @@ with tab1:
                 "Inner count includes the primary Gaia target; DSC GalProb is a classifier output, not proof of stellar nature."
             )
 
-            with st.expander("📋 Astrometric & Vetting Check Breakdown (Passed / Failed / Missing)", expanded=True):
+            with st.expander(
+                    "📋 Astrometric & Vetting Check Breakdown (Passed / Failed / Missing)",
+                    expanded=True
+            ):
                 chk1, chk2, chk3 = st.columns(3)
                 with chk1:
                     st.markdown("**✅ Passed Automated Checks**")
@@ -220,7 +223,23 @@ with tab1:
                     for item in missing_checks or ["None"]:
                         st.markdown(f"- {item}")
 
+            detected_sources = res.get("detected_sources", [])
+            if detected_sources:
+                with st.expander(
+                        f"🔎 Gaia DR3 Source Evidence Table ({len(detected_sources)} Detected Object(s) in 15.0\" Cone)",
+                        expanded=True
+                ):
+                    st.dataframe(
+                        pd.DataFrame(detected_sources),
+                        use_container_width=True,
+                        hide_index=True
+                    )
+                    st.caption(
+                        "Provenance: Direct ADQL cone query against ESA Gaia DR3 (`gaiadr3.gaia_source`, ICRS J2016.0). Use these exact Source IDs to cross-verify in the ESA Gaia Archive."
+                    )
+
             st.info(f"📚 **SIMBAD 12.0\" Cross-Match:** {simbad_status}")
+
             st.divider()
 
             st.subheader("🌌 Annotated Multi-Wavelength Survey Cutouts (1.8' × 1.8' FOV)")
