@@ -4,5 +4,5 @@ requests
 python-dotenv
 streamlit
 pandas
-
-
+matplotlib
+Pillow
