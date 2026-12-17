@@ -78,7 +78,7 @@ Use code with caution.
 
 📂 Repository Structure
 
-<img width="1265" height="704" alt="diagram (1)" src="https://github.com/user-attachments/assets/7cd0cf97-ffa5-4ccd-9b75-e951876f8786" />
+<img width="770" height="336" alt="diagram" src="https://github.com/user-attachments/assets/6ef1b5d9-738a-4eb9-ac11-f812de72c69b" />
 
 👨‍🚀 Creator & Data Acknowledgments
 
