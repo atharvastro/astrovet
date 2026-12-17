@@ -1,13 +1,13 @@
-"""Module 1: Disk Detective vetting via Gaia DR3 TAP."""
+"""Module 1: Disk Detective astrometric screening via ESA Gaia DR3 TAP."""
 import logging
-from typing import Any, Dict
+import math
+from typing import Any, Dict, List
 
 from astroquery.gaia import Gaia
 from astroquery.utils.tap.core import TapPlus
 
 from astrovet_core.config import (
     GAIA_TAP_URL,
-    DISK_DETECTIVE_RADIUS,
     GALAXY_PROB_THRESHOLD,
     RUWE_BINARY_THRESHOLD,
     PARALLAX_PASS_THRESHOLD,
@@ -17,16 +17,31 @@ from astrovet_core.utils.logging_utils import log_audit
 
 logger = logging.getLogger(__name__)
 
+OUTER_CIRCLE_RADIUS = 15.0  # arcsec
+INNER_CIRCLE_RADIUS = 5.0   # arcsec
+
 ADQL_TEMPLATE = """
 SELECT source_id, ra, dec, parallax, parallax_error, ruwe,
-       classprob_dsc_combmod_galaxy
+       phot_g_mean_mag, phot_bp_mean_mag, phot_rp_mean_mag,
+       phot_g_mean_flux_over_error, phot_bp_mean_flux_over_error, phot_rp_mean_flux_over_error,
+       classprob_dsc_combmod_galaxy,
+       DISTANCE(POINT('ICRS', ra, dec), POINT('ICRS', {ra}, {dec})) * 3600.0 AS sep_arcsec
 FROM gaiadr3.gaia_source
 WHERE 1=CONTAINS(
     POINT('ICRS', ra, dec),
     CIRCLE('ICRS', {ra}, {dec}, {radius_deg})
 )
+ORDER BY sep_arcsec ASC
 """
 
+def _safe_float(val) -> float | None:
+    if val is None or getattr(val, "mask", False):
+        return None
+    try:
+        f = float(val)
+        return None if math.isnan(f) or math.isinf(f) else f
+    except (TypeError, ValueError):
+        return None
 
 @retry_with_backoff(max_retries=3, base_delay=2.0)
 def _query_gaia(ra: float, dec: float, radius_arcsec: float):
@@ -41,49 +56,176 @@ def _query_gaia(ra: float, dec: float, radius_arcsec: float):
     job = tap.launch_job_async(query)
     return job.get_results()
 
+def classify_disk_astrometry(
+    n_inner: int,
+    n_outer: int,
+    parallax: float | None,
+    parallax_error: float | None,
+    ruwe: float | None,
+    gal_prob: float | None,
+) -> Dict[str, Any]:
+    """Scientifically responsible astrometric vetting for Disk Detective candidates."""
+    passed_checks = []
+    failed_checks = []
+    missing_checks = [
+        "Manual visual inspection of unWISE W1-W3 frames (outer-circle bleed / blending)",
+        "Optical/NIR high-resolution cutout check (PanSTARRS / SkyMapper / 2MASS)",
+        "Full SED infrared-excess & extinction review",
+        "External SIMBAD / literature cross-check",
+    ]
+
+    if n_inner == 0:
+        failed_checks.append("No Gaia DR3 counterpart detected within 5.0 arcsec")
+        return {
+            "verdict": "NO_GAIA_COUNTERPART",
+            "passed_checks": passed_checks,
+            "failed_checks": failed_checks,
+            "missing_checks": missing_checks,
+        }
+
+    extra_inner = max(0, n_inner - 1)
+    if extra_inner > 0:
+        failed_checks.append(f"Detected target + {extra_inner} additional Gaia DR3 source(s) within 5.0\" ({n_inner} total)")
+    else:
+        passed_checks.append("1 Gaia DR3 target within 5.0\" (0 additional resolved inner neighbors; unresolved companions not ruled out)")
+
+    if n_outer > 0:
+        failed_checks.append(f"Detected {n_outer} Gaia DR3 neighbor(s) in 5.0\"–15.0\" outer annulus (#multiple_outer)")
+    else:
+        passed_checks.append("0 Gaia DR3 detections in 5.0\"–15.0\" outer annulus")
+
+    if gal_prob is not None:
+        if gal_prob > GALAXY_PROB_THRESHOLD:
+            failed_checks.append(f"High Gaia DSC classifier extragalactic probability ({gal_prob * 100:.2f}%)")
+        else:
+            passed_checks.append(f"Low Gaia DSC classifier extragalactic probability ({gal_prob * 100:.2f}%; classifier output, not stellar proof)")
+    else:
+        missing_checks.append("Gaia DSC extragalactic probability unavailable (missing in DR3 record)")
+
+    if ruwe is not None:
+        if ruwe >= RUWE_BINARY_THRESHOLD:
+            failed_checks.append(f"Elevated Gaia RUWE ({ruwe:.2f} >= {RUWE_BINARY_THRESHOLD}): possible astrometric anomaly (alone cannot prove binarity)")
+        else:
+            passed_checks.append(f"Astrometrically well-behaved RUWE ({ruwe:.2f} < {RUWE_BINARY_THRESHOLD}; does not alone rule out binarity)")
+    else:
+        missing_checks.append("Gaia DR3 RUWE unavailable")
+
+    if parallax is not None:
+        if parallax > PARALLAX_PASS_THRESHOLD:
+            passed_checks.append(f"Meets parallax distance-selection criterion ({parallax:.4f} > {PARALLAX_PASS_THRESHOLD} mas)")
+        else:
+            failed_checks.append(f"Below parallax distance-selection criterion ({parallax:.4f} <= {PARALLAX_PASS_THRESHOLD} mas)")
+    else:
+        missing_checks.append("Gaia DR3 parallax unavailable")
+
+    if extra_inner > 0:
+        verdict = "INNER_CIRCLE_CONTAMINATION"
+    elif n_outer > 0:
+        verdict = "OUTER_CIRCLE_CONTAMINATION"
+    elif gal_prob is not None and gal_prob > GALAXY_PROB_THRESHOLD:
+        verdict = "EXTRAGALACTIC_CANDIDATE"
+    elif ruwe is not None and ruwe >= RUWE_BINARY_THRESHOLD:
+        verdict = "POSSIBLE_ASTROMETRIC_ANOMALY"
+    elif parallax is not None and parallax > PARALLAX_PASS_THRESHOLD and (ruwe is None or ruwe < RUWE_BINARY_THRESHOLD):
+        verdict = "PRELIMINARY_CANDIDATE"
+    else:
+        verdict = "INCONCLUSIVE_ASTROMETRY"
+
+    return {
+        "verdict": verdict,
+        "passed_checks": passed_checks,
+        "failed_checks": failed_checks,
+        "missing_checks": missing_checks,
+    }
 
 def vet_disk_detective(ra: float, dec: float) -> Dict[str, Any]:
-    table = _query_gaia(ra, dec, DISK_DETECTIVE_RADIUS)
-    n_sources = len(table)
+    table = _query_gaia(ra, dec, OUTER_CIRCLE_RADIUS)
+
+    inner_rows = []
+    outer_rows = []
+    outer_neighbors: List[Dict[str, float]] = []
+
+    for r in table:
+        sep = _safe_float(r["sep_arcsec"])
+        if sep is None:
+            continue
+        if sep <= INNER_CIRCLE_RADIUS:
+            inner_rows.append(r)
+        elif sep <= OUTER_CIRCLE_RADIUS:
+            outer_rows.append(r)
+            n_ra = _safe_float(r["ra"])
+            n_dec = _safe_float(r["dec"])
+            if n_ra is not None and n_dec is not None:
+                outer_neighbors.append({"ra": n_ra, "dec": n_dec, "sep_arcsec": sep})
+
+    n_inner = len(inner_rows)
+    n_outer = len(outer_rows)
+    nearest_outer = min((n["sep_arcsec"] for n in outer_neighbors), default=None)
 
     result: Dict[str, Any] = {
         "ra": ra,
         "dec": dec,
-        "n_sources_in_5arcsec": n_sources,
-        "verdict": None,
+        "target_ra": ra,
+        "target_dec": dec,
+        "inner_radius_arcsec": INNER_CIRCLE_RADIUS,
+        "outer_radius_arcsec": OUTER_CIRCLE_RADIUS,
+        "n_sources_in_5arcsec": n_inner,
+        "n_extra_inner": max(0, n_inner - 1),
+        "n_sources_5_to_15arcsec": n_outer,
+        "outer_neighbors": outer_neighbors,
+        "nearest_outer_arcsec": nearest_outer,
         "parallax": None,
         "parallax_error": None,
+        "parallax_snr": None,
+        "est_distance_pc": None,
         "ruwe": None,
+        "gal_prob_pct": None,
+        "g_mag": None,
+        "bp_mag": None,
+        "rp_mag": None,
+        "g_mag_err": None,
+        "bp_mag_err": None,
+        "rp_mag_err": None,
     }
 
-    if n_sources == 0:
-        result["verdict"] = "NO_GAIA_COUNTERPART"
+    if n_inner == 0:
+        cls = classify_disk_astrometry(0, n_outer, None, None, None, None)
+        result.update(cls)
         log_audit("disk_vet", f"RA={ra}, Dec={dec}", result["verdict"], result)
         return result
 
-    if n_sources > 1:
-        result["verdict"] = "CONTAMINATION"
-        log_audit("disk_vet", f"RA={ra}, Dec={dec}", result["verdict"], result)
-        return result
+    row = inner_rows[0]
+    t_ra = _safe_float(row["ra"]) or ra
+    t_dec = _safe_float(row["dec"]) or dec
+    parallax = _safe_float(row["parallax"])
+    parallax_error = _safe_float(row["parallax_error"])
+    ruwe = _safe_float(row["ruwe"])
+    gal_prob = _safe_float(row["classprob_dsc_combmod_galaxy"])
 
-    row = table[0]
-    parallax = float(row["parallax"]) if row["parallax"] is not None else None
-    parallax_error = float(row["parallax_error"]) if row["parallax_error"] is not None else None
-    ruwe = float(row["ruwe"]) if row["ruwe"] is not None else None
-    gal_prob = float(row["classprob_dsc_combmod_galaxy"]) if row["classprob_dsc_combmod_galaxy"] is not None else None
-
+    result["target_ra"] = t_ra
+    result["target_dec"] = t_dec
     result["parallax"] = parallax
     result["parallax_error"] = parallax_error
     result["ruwe"] = ruwe
+    result["gal_prob_pct"] = round(gal_prob * 100.0, 2) if gal_prob is not None else None
 
-    if gal_prob is not None and gal_prob > GALAXY_PROB_THRESHOLD:
-        result["verdict"] = "GALAXY"
-    elif ruwe is not None and ruwe >= RUWE_BINARY_THRESHOLD:
-        result["verdict"] = "FLAG_POSSIBLE_BINARY"
-    elif parallax is not None and parallax > PARALLAX_PASS_THRESHOLD and (ruwe is None or ruwe < RUWE_BINARY_THRESHOLD):
-        result["verdict"] = "PASS_TYGO_READY"
-    else:
-        result["verdict"] = "INCONCLUSIVE"
+    if parallax is not None and parallax_error is not None and parallax_error > 0:
+        result["parallax_snr"] = parallax / parallax_error
+    if parallax is not None and parallax > 0:
+        result["est_distance_pc"] = 1000.0 / parallax
 
+    for mag_col, snr_col, out_mag, out_err in [
+        ("phot_g_mean_mag", "phot_g_mean_flux_over_error", "g_mag", "g_mag_err"),
+        ("phot_bp_mean_mag", "phot_bp_mean_flux_over_error", "bp_mag", "bp_mag_err"),
+        ("phot_rp_mean_mag", "phot_rp_mean_flux_over_error", "rp_mag", "rp_mag_err"),
+    ]:
+        m_val = _safe_float(row[mag_col])
+        snr_val = _safe_float(row[snr_col])
+        result[out_mag] = m_val
+        if m_val is not None and snr_val is not None and snr_val > 0:
+            result[out_err] = 1.085736 / snr_val
+
+    cls = classify_disk_astrometry(n_inner, n_outer, parallax, parallax_error, ruwe, gal_prob)
+    result.update(cls)
     log_audit("disk_vet", f"RA={ra}, Dec={dec}", result["verdict"], result)
     return result
