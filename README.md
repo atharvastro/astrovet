@@ -78,8 +78,7 @@ Use code with caution.
 
 📂 Repository Structure
 
-Show Code
-Download diagram SVG
+<img width="1265" height="704" alt="diagram (1)" src="https://github.com/user-attachments/assets/7cd0cf97-ffa5-4ccd-9b75-e951876f8786" />
 
 👨‍🚀 Creator & Data Acknowledgments
 
