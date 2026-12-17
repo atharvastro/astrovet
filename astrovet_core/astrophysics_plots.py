@@ -14,7 +14,7 @@ HEADERS = {"User-Agent": "Mozilla/5.0 (AstroVet-Research-Console/1.0)"}
 
 
 def check_simbad_12arcsec(ra: float, dec: float) -> str:
-    """Query SIMBAD within 12 arcsec via Harvard CfA SIMBAD VOTable endpoint (no Strasbourg timeout)."""
+    """Query SIMBAD within 12 arcsec with 3 distinct states: Match Found, No Match, or Unavailable."""
     cfa_url = "".join(["https://", "simbad.cfa.", "harvard.edu", "/simbad/sim-coo"])
     params = {
         "Coord": f"{ra} {dec}",
@@ -24,22 +24,22 @@ def check_simbad_12arcsec(ra: float, dec: float) -> str:
     }
     try:
         r = requests.get(cfa_url, params=params, headers=HEADERS, timeout=15)
-        if r.ok:
-            txt = r.text
-            if "No astronomical object found" in txt or "Number of rows: 0" in txt:
-                return "No SIMBAD match found within 12 arcsec (does not prove object is undiscovered)"
-            for line in txt.splitlines():
-                if line.strip().startswith("1 |"):
-                    parts = [p.strip() for p in line.split("|")]
-                    obj_id = parts[1] if len(parts) > 1 else "Cataloged Source"
-                    obj_type = parts[2] if len(parts) > 2 else ""
-                    suffix = f" ({obj_type})" if obj_type else ""
-                    return f"SIMBAD match found: {obj_id}{suffix} (does not confirm object nature)"
-            return "No SIMBAD match found within 12 arcsec (does not prove object is undiscovered)"
-    except Exception:
-        pass
+        if not r.ok:
+            return f"SIMBAD query unavailable (HTTP {r.status_code}) — manual verification required via direct link"
+        txt = r.text
+        if "No astronomical object found" in txt or "Number of rows: 0" in txt:
+            return "Query completed: No SIMBAD match found within 12.0 arcsec (does not prove object is undiscovered)"
+        for line in txt.splitlines():
+            if line.strip().startswith("1 |"):
+                parts = [p.strip() for p in line.split("|")]
+                obj_id = parts[1] if len(parts) > 1 else "Cataloged Source"
+                obj_type = parts[2] if len(parts) > 2 else ""
+                suffix = f" ({obj_type})" if obj_type else ""
+                return f"SIMBAD match found: {obj_id}{suffix} (does not confirm object nature)"
+        return "SIMBAD query unavailable (unrecognized response format) — manual verification required via direct link"
+    except Exception as exc:
+        return f"SIMBAD query unavailable ({type(exc).__name__}) — manual verification required via direct link"
 
-    return "No SIMBAD match found within 12 arcsec (verify via direct link)"
 
 
 

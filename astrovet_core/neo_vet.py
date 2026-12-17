@@ -33,7 +33,6 @@ def vet_daily_minor_planet(
         jd = t.jd
         obs_sc = SkyCoord(ra=ra_deg * u.deg, dec=dec_deg * u.deg, frame="icrs")
 
-        # Case A: Candidate Designation provided -> exact O-C residual from NASA JPL Horizons
         if designation and designation.strip():
             obj = Horizons(id=designation.strip(), location="500", epochs=jd)
             eph = obj.ephemerides()
@@ -71,7 +70,7 @@ def vet_daily_minor_planet(
             log_audit("neo_vet", f"RA={ra_deg}, Dec={dec_deg}, Desig={designation}", verdict, res)
             return res
 
-        # Case B: Blind coordinate search -> query official IAU MPC MPChecker web service
+        # Blind search: no O-C residual exists because no object was matched
         mpc_url = "".join(["https://", "minorplanetcenter.", "net", "/cgi-bin/mpcheck.cgi"])
         dt_obj = t.to_datetime()
         day_frac = dt_obj.day + (dt_obj.hour + dt_obj.minute / 60.0 + dt_obj.second / 3600.0) / 24.0
@@ -101,7 +100,7 @@ def vet_daily_minor_planet(
                     "verdict": "UNCATALOGED_CANDIDATE (No known MPC object within 5' at epoch)",
                     "reference_source": "IAU Minor Planet Center (MPChecker)",
                     "epoch_utc": epoch_utc,
-                    "match_separation_arcsec": 0.0,
+                    "match_separation_arcsec": None,
                     "predicted_v_mag": None,
                     "sky_motion_arcsec_per_min": None,
                 }
@@ -109,7 +108,7 @@ def vet_daily_minor_planet(
                 return res
 
             res = {
-                "verdict": "KNOWN_MPC_OBJECT_IN_FIELD (Inspect MPChecker table / enter designation for exact O-C)",
+                "verdict": "KNOWN_MPC_OBJECT_IN_FIELD (Enter designation for exact O-C residual)",
                 "reference_source": "IAU Minor Planet Center (MPChecker)",
                 "epoch_utc": epoch_utc,
                 "match_separation_arcsec": None,
@@ -119,6 +118,6 @@ def vet_daily_minor_planet(
             log_audit("neo_vet", f"RA={ra_deg}, Dec={dec_deg}", res["verdict"], res)
             return res
 
-        return {"verdict": "ERROR", "error": "IAU MPC MPChecker unreachable; enter a candidate designation for JPL Horizons O-C check."}
+        return {"verdict": "ERROR", "error": "IAU MPC MPChecker unreachable."}
     except Exception as exc:
         return {"verdict": "ERROR", "error": str(exc)}

@@ -24,14 +24,26 @@ def compute_tisserand(a_au: float, e: float, inc_deg: float) -> float:
     term2 = 2.0 * math.cos(inc_rad) * math.sqrt(max(0.0, (a_au / A_JUPITER_AU) * (1.0 - e * e)))
     return term1 + term2
 
+def is_near_perihelion(r_helio_au: float | None, q_au: float | None, a_au: float | None, e: float | None) -> tuple[bool, str]:
+    """Evaluate if current heliocentric distance r is within inner 25% of radial span [q, Q]."""
+    if r_helio_au is None or q_au is None or a_au is None or e is None or e >= 1.0:
+        return False, "Unknown (insufficient ephemeris range)"
+    aphelion_q = a_au * (1.0 + e)
+    span = aphelion_q - q_au
+    if span <= 0:
+        return True, f"Circular orbit (r = {r_helio_au:.3f} AU)"
+    frac = (r_helio_au - q_au) / span
+    near = frac <= 0.25
+    status = f"Yes (r={r_helio_au:.3f} AU; {frac*100:.0f}% from q={q_au:.3f} to Q={aphelion_q:.3f} AU)" if near else f"No (r={r_helio_au:.3f} AU; {frac*100:.0f}% from q={q_au:.3f} to Q={aphelion_q:.3f} AU)"
+    return near, status
+
 def vet_active_asteroid(designation: str, epoch_utc: str | None = None) -> Dict[str, Any]:
-    """Query NASA JPL Horizons for osculating elements + sky coordinates at epoch."""
+    """Query NASA JPL Horizons for osculating elements + current heliocentric distance at epoch."""
     try:
         t = Time(epoch_utc) if epoch_utc else Time.now()
         jd = t.jd
         obj = Horizons(id=designation.strip(), location="500@10", epochs=jd)
-        el = obj.elements()
-        row = el[0]
+        row = obj.elements()[0]
 
         a_au = _to_float(row["a"])
         q_au = _to_float(row["q"])
@@ -41,15 +53,15 @@ def vet_active_asteroid(designation: str, epoch_utc: str | None = None) -> Dict[
         if a_au is None or e is None or inc_deg is None:
             return {"verdict": "ERROR", "error": "Missing osculating orbital elements from JPL Horizons."}
 
-        # Also fetch geocentric sky coordinates (RA, Dec, V-mag) for field cutout & Aladin
         eph_obj = Horizons(id=designation.strip(), location="500", epochs=jd)
         eph = eph_obj.ephemerides()[0]
         sky_ra = _to_float(eph["RA"])
         sky_dec = _to_float(eph["DEC"])
         vmag = _to_float(eph["V"])
+        r_helio_au = _to_float(eph["r"])
 
         tj = compute_tisserand(a_au, e, inc_deg)
-        near_peri = (q_au is not None and a_au is not None and q_au <= a_au * (1.0 - 0.5 * e))
+        _, peri_status = is_near_perihelion(r_helio_au, q_au, a_au, e)
 
         if tj <= 2.0:
             regime = "HALLEY_TYPE_OR_ISOTROPIC_COMET_LIKE"
@@ -64,13 +76,14 @@ def vet_active_asteroid(designation: str, epoch_utc: str | None = None) -> Dict[
             "epoch_jd": jd,
             "a_au": a_au,
             "r_au": q_au,
+            "r_helio_au": r_helio_au,
             "eccentricity": e,
             "inclination_deg": inc_deg,
             "tisserand": tj,
             "sky_ra": sky_ra,
             "sky_dec": sky_dec,
             "v_mag": vmag,
-            "near_perihelion": "Yes (q <= r_mid)" if near_peri else "No",
+            "near_perihelion": peri_status,
             "verdict": regime,
         }
         log_audit("asteroid_vet", f"Desig={designation}", regime, res)
