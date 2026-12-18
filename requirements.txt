@@ -2,8 +2,5 @@ astroquery
 astropy
 requests
 python-dotenv
-streamlit
 pandas
-matplotlib
-Pillow
 fastapi
