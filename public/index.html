@@ -1,0 +1,207 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>AstroVet | Multi-Mission Astrophysics Vetting Console</title>
+  <style>
+    :root { --bg: #0b0f19; --card: #111827; --border: #1f2937; --text: #f3f4f6; --muted: #9ca3af; --accent: #38bdf8; --warn: #f59e0b; --err: #ef4444; --ok: #10b981; }
+    * { box-sizing: border-box; font-family: system-ui, -apple-system, sans-serif; }
+    body { margin: 0; background: var(--bg); color: var(--text); padding: 24px; }
+    .container { max-width: 1120px; margin: 0 auto; }
+    header { border-bottom: 1px solid var(--border); padding-bottom: 16px; margin-bottom: 20px; }
+    h1 { margin: 0 0 6px; font-size: 1.65rem; }
+    .sub { color: var(--muted); font-size: 0.92rem; }
+    .tabs { display: flex; gap: 8px; margin-bottom: 18px; flex-wrap: wrap; }
+    .tab { background: var(--card); border: 1px solid var(--border); color: var(--text); padding: 10px 16px; border-radius: 8px; cursor: pointer; font-weight: 600; }
+    .tab.active { background: #0284c7; border-color: var(--accent); }
+    .panel { display: none; background: var(--card); border: 1px solid var(--border); border-radius: 12px; padding: 20px; }
+    .panel.active { display: block; }
+    .row { display: flex; gap: 10px; flex-wrap: wrap; margin-bottom: 14px; }
+    input { flex: 1; min-width: 220px; background: #0f172a; border: 1px solid #334155; color: #fff; padding: 10px 12px; border-radius: 8px; font-size: 0.95rem; }
+    button.run { background: #0ea5e9; color: #031525; font-weight: 700; border: none; padding: 10px 20px; border-radius: 8px; cursor: pointer; }
+    button.run:hover { background: #38bdf8; }
+    .banner { padding: 12px 16px; border-radius: 8px; margin: 14px 0; font-weight: 600; border-left: 4px solid var(--accent); background: #0f172a; }
+    .grid5 { display: grid; grid-template-columns: repeat(auto-fit, minmax(175px, 1fr)); gap: 10px; margin: 14px 0; }
+    .metric { background: #0f172a; border: 1px solid var(--border); padding: 12px; border-radius: 8px; }
+    .metric .lbl { color: var(--muted); font-size: 0.78rem; }
+    .metric .val { font-size: 1.2rem; font-weight: 700; margin-top: 4px; }
+    .grid4 { display: grid; grid-template-columns: repeat(auto-fit, minmax(210px, 1fr)); gap: 12px; margin-top: 14px; }
+    .cutout { background: #0f172a; border: 1px solid var(--border); border-radius: 8px; padding: 8px; text-align: center; }
+    .cutout img { width: 100%; border-radius: 6px; display: block; }
+    .cutout span { display: block; font-size: 0.8rem; color: var(--muted); margin-top: 6px; }
+    table { width: 100%; border-collapse: collapse; margin-top: 12px; font-size: 0.85rem; }
+    th, td { border: 1px solid var(--border); padding: 8px; text-align: left; }
+    th { background: #0f172a; color: var(--accent); }
+    pre { background: #090d16; border: 1px solid var(--border); padding: 12px; border-radius: 8px; overflow-x: auto; font-size: 0.85rem; }
+    .caveat { color: var(--muted); font-size: 0.82rem; margin-top: 10px; line-height: 1.45; }
+    footer { margin-top: 28px; border-top: 1px solid var(--border); padding-top: 14px; color: var(--muted); font-size: 0.85rem; }
+    a { color: var(--accent); text-decoration: none; }
+  </style>
+</head>
+<body>
+  <div class="container">
+    <header>
+      <h1>🔭 AstroVet — Multi-Mission Astrophysics Vetting Console</h1>
+      <div class="sub">Built by <b>Atharva Hegdekar</b> (<code>@atharva_hegdekar</code>) • Live Cross-Match: ESA Gaia DR3, CDS SIMBAD, HiPS2FITS, NASA JPL Horizons & IAU MPC • <a href="https://github.com" target="_blank">GitHub Repo</a></div>
+    </header>
+
+    <div class="tabs">
+      <button class="tab active" onclick="showTab('dd', this)">🌟 Stellar: Disk Detective (Gaia + SIMBAD + Sky)</button>
+      <button class="tab" onclick="showTab('aa', this)">☄️ Solar System: Active Asteroids (JPL)</button>
+      <button class="tab" onclick="showTab('neo', this)">🪨 Solar System: Daily Minor Planet (MPC / NEO)</button>
+    </div>
+
+    <!-- TAB 1: DISK DETECTIVE -->
+    <div id="dd" class="panel active">
+      <div class="row">
+        <input id="dd-coords" value="316.7976200 55.2749335" placeholder="ICRS Coords e.g. 349.0510995 +67.8220509" />
+        <input id="dd-wise" placeholder="WISE ID (optional) e.g. J210711.42+551629.7" />
+        <button class="run" onclick="runDisk()">🚀 Run Stellar Vetting</button>
+      </div>
+      <div id="dd-out"></div>
+    </div>
+
+    <!-- TAB 2: ACTIVE ASTEROIDS -->
+    <div id="aa" class="panel">
+      <div class="row">
+        <input id="aa-desig" value="133P" placeholder="Asteroid Designation e.g. 133P or 2019 LD2" />
+        <input id="aa-epoch" placeholder="UTC Epoch (optional) YYYY-MM-DD HH:MM:SS" />
+        <button class="run" onclick="runAsteroid()">☄️ Vet Orbit</button>
+      </div>
+      <div id="aa-out"></div>
+    </div>
+
+    <!-- TAB 3: DAILY MINOR PLANET -->
+    <div id="neo" class="panel">
+      <div class="row">
+        <input id="neo-coords" value="109.50111 +20.63705" placeholder="Subject RA Dec e.g. 180.0000 +15.0000" />
+        <input id="neo-epoch" value="2026-12-17 10:02:21" placeholder="UTC Epoch YYYY-MM-DD HH:MM:SS" />
+        <input id="neo-desig" value="133P" placeholder="Candidate Designation (optional)" />
+        <button class="run" onclick="runNeo()">🪨 Check NEO</button>
+      </div>
+      <div id="neo-out"></div>
+    </div>
+
+    <footer>
+      Data Acknowledgments: ESA Gaia DR3, CDS Strasbourg (SIMBAD, VizieR, HiPS2FITS), NASA JPL Horizons/SBDB, and the IAU Minor Planet Center. Independent community tool by Atharva Hegdekar.
+    </footer>
+  </div>
+
+  <script>
+    function showTab(id, btn) {
+      document.querySelectorAll('.panel').forEach(p => p.classList.remove('active'));
+      document.querySelectorAll('.tab').forEach(t => t.classList.remove('active'));
+      document.getElementById(id).classList.add('active');
+      btn.classList.add('active');
+    }
+
+    function hipsUrl(hips, ra, dec) {
+      return `https://unistra.fr{encodeURIComponent(hips)}&width=280&height=280&fov=0.03&projection=TAN&coordsys=icrs&ra=${ra}&dec=${dec}&format=jpg`;
+    }
+
+    async function runDisk() {
+      const coords = document.getElementById('dd-coords').value.trim();
+      const wise = document.getElementById('dd-wise').value.trim();
+      const out = document.getElementById('dd-out');
+      out.innerHTML = '<div class="banner">⏳ Querying ESA Gaia DR3 (15" cone) & Harvard CfA SIMBAD (12")...</div>';
+      try {
+        const r = await fetch(`/api/disk?coords=${encodeURIComponent(coords)}`);
+        const d = await r.json();
+        if (!r.ok || d.detail) throw new Error(d.detail || 'Query failed');
+
+        const dist = d.est_distance_pc ? `~${Math.round(d.est_distance_pc)} pc` : 'Unavailable';
+        const plx = d.parallax != null ? `${d.parallax.toFixed(4)} mas` : 'Unavailable';
+        const eplx = d.parallax_error != null ? `± ${d.parallax_error.toFixed(4)} mas` : 'Unavailable';
+        const ruwe = d.ruwe != null ? d.ruwe.toFixed(2) : 'Unavailable';
+        const detCount = d.n_sources_in_5arcsec > 0 ? `1+${d.n_extra_inner} / ${d.n_sources_5_to_15arcsec}` : `0 / ${d.n_sources_5_to_15arcsec}`;
+
+        let rowsHtml = (d.detected_sources || []).map(s => `
+          <tr>
+            <td>${s['Role / Zone']}</td>
+            <td>${s['Gaia DR3 Source ID']}</td>
+            <td>${s['Separation (arcsec)']}"</td>
+            <td>${s['G Mag'] ?? '—'}</td>
+            <td>${s['RUWE'] ?? '—'}</td>
+            <td>${s['Catalog Provenance']}</td>
+          </tr>`).join('');
+
+        out.innerHTML = `
+          <div class="banner">Status: ${d.verdict} — Additional visual & SED review required</div>
+          <div class="grid5">
+            <div class="metric"><div class="lbl">Target + Inner / Outer (5–15")</div><div class="val">${detCount}</div></div>
+            <div class="metric"><div class="lbl">Parallax (Cut > 0.50 mas)</div><div class="val">${plx}</div></div>
+            <div class="metric"><div class="lbl">Parallax Error</div><div class="val">${eplx}</div></div>
+            <div class="metric"><div class="lbl">Gaia RUWE (< 1.40)</div><div class="val">${ruwe}</div></div>
+            <div class="metric"><div class="lbl">Estimated Distance (1/Plx)</div><div class="val">${dist}</div></div>
+          </div>
+          <div class="banner">📚 SIMBAD 12.0" Cross-Match: ${d.simbad_status}</div>
+          <h3>🔎 Gaia DR3 Source Evidence Table</h3>
+          <table>
+            <thead><tr><th>Zone</th><th>Gaia DR3 Source ID</th><th>Separation</th><th>G Mag</th><th>RUWE</th><th>Provenance</th></tr></thead>
+            <tbody>${rowsHtml || '<tr><td colspan="6">No Gaia DR3 sources detected within 15.0"</td></tr>'}</tbody>
+          </table>
+          <h3>🌌 4-Band Survey Cutouts (1.8' × 1.8' FOV at RA=${d.ra.toFixed(5)}°, Dec=${d.dec.toFixed(5)}°)</h3>
+          <div class="grid4">
+            <div class="cutout"><img src="${hipsUrl('CDS/P/DSS2/color', d.ra, d.dec)}" /><span>1. Optical DSS2 (~0.4–0.9 μm)</span></div>
+            <div class="cutout"><img src="${hipsUrl('CDS/P/2MASS/color', d.ra, d.dec)}" /><span>2. Near-IR 2MASS JHK (1.2–2.2 μm)</span></div>
+            <div class="cutout"><img src="${hipsUrl('CDS/P/allWISE/W1', d.ra, d.dec)}" /><span>3. Mid-IR WISE W1 (3.4 μm)</span></div>
+            <div class="cutout"><img src="${hipsUrl('CDS/P/allWISE/W3', d.ra, d.dec)}" /><span>4. Mid-IR WISE W3 (12 μm)</span></div>
+          </div>
+          <p class="caveat">Caveats: 1/Plx distance is an approximation; Plx > 0.50 mas is a distance cut only (not Galactic proof); RUWE < 1.40 alone does not rule out binarity; WISE W3 visual brightness alone does not prove IR excess without calibrated SED photometry.</p>
+        `;
+      } catch (e) {
+        out.innerHTML = `<div class="banner" style="border-color:var(--err)">Error: ${e.message}</div>`;
+      }
+    }
+
+    async function runAsteroid() {
+      const desig = document.getElementById('aa-desig').value.trim();
+      const epoch = document.getElementById('aa-epoch').value.trim();
+      const out = document.getElementById('aa-out');
+      out.innerHTML = '⏳ Querying NASA JPL Horizons osculating elements...';
+      try {
+        const r = await fetch(`/api/asteroid?desig=${encodeURIComponent(desig)}&epoch=${encodeURIComponent(epoch)}`);
+        const d = await r.json();
+        if (d.verdict === 'ERROR') throw new Error(d.error);
+        out.innerHTML = `
+          Orbital Regime: ${d.verdict} (T_J = ${d.tisserand.toFixed(3)}) | Near Perihelion: ${d.near_perihelion}
+
+          Perihelion q (AU)${d.r_au.toFixed(3)}
+          Eccentricity (e)${d.eccentricity.toFixed(3)}
+          Inclination (deg)${d.inclination_deg.toFixed(2)}
+          Tisserand (T_J)${d.tisserand.toFixed(3)}
+          Predicted V-Mag${d.v_mag != null ? d.v_mag.toFixed(2) : 'N/A'}
+          Note: T_J >= 3.0 indicates an asteroidal-like regime but does not automatically confirm Main-Belt Asteroid (MBA) membership without full (a, e, i) verification.
+        `;
+      } catch (e) {
+        out.innerHTML = `Error: ${e.message}`;
+      }
+    }
+
+    async function runNeo() {
+      const coords = document.getElementById('neo-coords').value.trim();
+      const epoch = document.getElementById('neo-epoch').value.trim();
+      const desig = document.getElementById('neo-desig').value.trim();
+      const out = document.getElementById('neo-out');
+      out.innerHTML = '⏳ Cross-matching against NASA JPL Horizons / IAU MPC at UTC epoch...';
+      try {
+        const r = await fetch(`/api/neo?coords=${encodeURIComponent(coords)}&epoch=${encodeURIComponent(epoch)}&desig=${encodeURIComponent(desig)}`);
+        const d = await r.json();
+        if (d.verdict === 'ERROR') throw new Error(d.error);
+        const sep = d.match_separation_arcsec != null ? `${d.match_separation_arcsec.toFixed(2)}"` : 'Blind Search';
+        out.innerHTML = `
+          <div class="banner">${d.verdict} (Reference: ${d.reference_source} at ${d.epoch_utc} UTC)</div>
+          <div class="grid5">
+            <div class="metric"><div class="lbl">O–C Residual (Cutoff <= 15")</div><div class="val">${sep}</div></div>
+            <div class="metric"><div class="lbl">Predicted V-Mag</div><div class="val">${d.predicted_v_mag != null ? d.predicted_v_mag.toFixed(2) : 'Unavailable'}</div></div>
+            <div class="metric"><div class="lbl">Sky Motion ("/min)</div><div class="val">${d.sky_motion_arcsec_per_min != null ? d.sky_motion_arcsec_per_min.toFixed(2) : 'Unavailable'}</div></div>
+          </div>
+        `;
+      } catch (e) {
+        out.innerHTML = `<div class="banner" style="border-color:var(--err)">Error: ${e.message}</div>`;
+      }
+    }
+  </script>
+</body>
+</html>
