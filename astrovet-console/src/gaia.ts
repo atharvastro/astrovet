@@ -33,14 +33,15 @@ export function parseCsv(text: string): Record<string, string>[] {
   return rows.map((r) => Object.fromEntries(head.map((h, i) => [h, r[i] ?? ''])));
 }
 
-async function tap(endpoint: string, adql: string, timeoutMs = 30000): Promise<Record<string, string>[]> {
+async function tap(service: 'gaia' | 'vizier', adql: string, timeoutMs = 30000): Promise<Record<string, string>[]> {
   const ctl = new AbortController();
   const timer = setTimeout(() => ctl.abort(), timeoutMs);
   try {
-    const res = await fetch(endpoint, {
+    // Route via Vercel serverless proxy (/api/tap) to bypass browser CORS blocks
+    const res = await fetch('/api/tap', {
       method: 'POST',
-      headers: { 'Content-Type': 'application/x-www-form-urlencoded' },
-      body: new URLSearchParams({ REQUEST: 'doQuery', LANG: 'ADQL', FORMAT: 'csv', QUERY: adql }),
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ service, query: adql }),
       signal: ctl.signal,
     });
     const body = await res.text();
@@ -67,7 +68,7 @@ export async function coneSearch(rel: Release, ra: number, dec: number, radiusAr
 FROM ${rel.sourceTable}
 WHERE 1=CONTAINS(POINT('ICRS',ra,dec), CIRCLE('ICRS',${ra},${dec},${radiusArcsec / 3600}))
 ORDER BY sep_arcsec ASC`;
-  const rows = await tap(ENDPOINTS.gaiaTap, adql);
+  const rows = await tap('gaia', adql);
   return rows.map((r) => ({
     sourceId: r.source_id, ra: Number(r.ra), dec: Number(r.dec),
     parallax: num(r.parallax), parallaxError: num(r.parallax_error),
@@ -80,7 +81,7 @@ ORDER BY sep_arcsec ASC`;
 /** DSC-Combmod galaxy probability for one source; null if unavailable. */
 export async function fetchDscGalaxy(rel: Release, sourceId: string): Promise<number | null> {
   if (!/^\d+$/.test(sourceId)) return null;
-  const rows = await tap(ENDPOINTS.gaiaTap,
+  const rows = await tap('gaia',
     `SELECT TOP 1 classprob_dsc_combmod_galaxy FROM ${rel.classTable} WHERE source_id = ${sourceId}`);
   return rows.length ? num(rows[0].classprob_dsc_combmod_galaxy) : null;
 }
@@ -94,9 +95,9 @@ export async function fetchSurveyMags(ra: number, dec: number): Promise<{ mags: 
   const mags: SurveyMags = { J: null, H: null, Ks: null, W1: null, W2: null, W3: null, W4: null };
   const where = `1=CONTAINS(POINT('ICRS',"RAJ2000","DEJ2000"), CIRCLE('ICRS',${ra},${dec},${r}))`;
   const [tm, wi] = await Promise.allSettled([
-    tap(ENDPOINTS.vizierTap, `SELECT TOP 1 "Jmag","Hmag","Kmag","Qflg" FROM "II/246/out" WHERE ${where}
+    tap('vizier', `SELECT TOP 1 "Jmag","Hmag","Kmag","Qflg" FROM "II/246/out" WHERE ${where}
 ORDER BY DISTANCE(POINT('ICRS',"RAJ2000","DEJ2000"), POINT('ICRS',${ra},${dec}))`),
-    tap(ENDPOINTS.vizierTap, `SELECT TOP 1 "W1mag","W2mag","W3mag","W4mag","qph" FROM "II/328/allwise" WHERE ${where}
+    tap('vizier', `SELECT TOP 1 "W1mag","W2mag","W3mag","W4mag","qph" FROM "II/328/allwise" WHERE ${where}
 ORDER BY DISTANCE(POINT('ICRS',"RAJ2000","DEJ2000"), POINT('ICRS',${ra},${dec}))`),
   ]);
   if (tm.status === 'fulfilled' && tm.value[0]) {
