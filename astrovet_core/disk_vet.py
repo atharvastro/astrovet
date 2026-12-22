@@ -269,21 +269,10 @@ def vet_disk_detective(ra: float, dec: float, prefer_dr4: bool = True) -> Dict[s
 
     if n_inner == 0:
         cls = classify_disk_astrometry(
-            0,
-            n_outer,
-            None,
-            None,
-            None,
-            None,
-            release_label=release_label
+            0, n_outer, None, None, None, None, release_label=release_label
         )
         result.update(cls)
-        log_audit(
-            "disk_vet",
-            f"RA={ra}, Dec={dec} ({release_label})",
-            result["verdict"],
-            result
-        )
+        log_audit("disk_vet", f"RA={ra}, Dec={dec} ({release_label})", result["verdict"], result)
         return result
 
     row = inner_rows[0]
@@ -300,9 +289,7 @@ def vet_disk_detective(ra: float, dec: float, prefer_dr4: bool = True) -> Dict[s
     result["parallax"] = parallax
     result["parallax_error"] = parallax_error
     result["ruwe"] = ruwe
-    result["gal_prob_pct"] = (
-        round(gal_prob * 100.0, 2) if gal_prob is not None else None
-    )
+    result["gal_prob_pct"] = round(gal_prob * 100.0, 2) if gal_prob is not None else None
 
     if parallax is not None and parallax_error is not None and parallax_error > 0:
         result["parallax_snr"] = parallax / parallax_error
@@ -330,10 +317,6 @@ def vet_disk_detective(ra: float, dec: float, prefer_dr4: bool = True) -> Dict[s
         release_label=release_label,
     )
     result.update(cls)
-    log_audit(
-        "disk_vet",
-        f"RA={ra}, Dec={dec} ({release_label})",
-        result["verdict"],
-        result
-    )
+
+    log_audit("disk_vet", f"RA={ra}, Dec={dec} ({release_label})", result["verdict"], result)
     return result
