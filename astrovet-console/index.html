@@ -1,0 +1,72 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>AstroVet — Astrometric &amp; Multi-Wavelength Vetting Console</title>
+  <meta name="description" content="Gaia astrometric and multi-wavelength vetting console for Disk Detective candidates.">
+</head>
+<body>
+  <header class="topbar">
+    <h1 class="title">AstroVet <span class="dash">—</span> Astrometric &amp; Multi-Wavelength Vetting Console</h1>
+    <div class="release" role="radiogroup" aria-label="Gaia data release">
+      <button type="button" role="radio" aria-checked="true"  data-release="dr4">Gaia DR4 <small>[Primary]</small></button>
+      <button type="button" role="radio" aria-checked="false" data-release="dr3">Gaia DR3 <small>[Fallback]</small></button>
+    </div>
+    <nav class="links" id="archive-links" aria-label="Archive links"></nav>
+  </header>
+
+  <form id="query" class="querybar" autocomplete="off">
+    <label for="coord">ICRS position</label>
+    <input id="coord" class="mono" type="text" spellcheck="false" value="05 47 17.09 -51 03 59.4"
+           placeholder="266.41684 -29.00781   or   17 45 40.04 -29 00 28.1" aria-describedby="coord-hint">
+    <button type="submit" id="run">Run Vetting Query</button>
+    <span id="coord-hint" class="hint">Decimal degrees (RA Dec) or sexagesimal (RA in hours). Space, colon, or h/m/s separators.</span>
+  </form>
+  <div id="status" class="status mono" role="status" aria-live="polite">Ready.</div>
+
+  <main class="grid">
+    <section class="card" aria-labelledby="h-summary">
+      <h2 id="h-summary">Astrometric Summary</h2>
+      <table class="kv" id="summary"></table>
+      <div class="caveats" id="caveats"></div>
+    </section>
+
+    <section class="card" aria-labelledby="h-cutouts">
+      <div class="card-head">
+        <h2 id="h-cutouts">Survey Cutouts</h2>
+        <label class="fov">Field of view
+          <select id="fov" class="mono">
+            <option value="40">40″</option>
+            <option value="60" selected>60″</option>
+            <option value="120">120″</option>
+          </select>
+        </label>
+      </div>
+      <div class="cutouts" id="cutouts"></div>
+      <p class="legend">Solid ring: 5″ inner radius. Dashed ring: 15″ outer radius. Open squares: Gaia sources at catalogue epoch (no proper-motion propagation). North up, east left.</p>
+    </section>
+
+    <div class="col">
+      <section class="card" aria-labelledby="h-sed">
+        <h2 id="h-sed">Observed SED</h2>
+        <div id="sed" class="sed"></div>
+        <p class="legend" id="sed-note">Vega-system magnitudes converted with fixed zero points; no extinction correction.</p>
+      </section>
+      <section class="card" aria-labelledby="h-note">
+        <div class="card-head">
+          <h2 id="h-note">Zooniverse Talk Note</h2>
+          <button type="button" id="copy" class="secondary">Copy</button>
+        </div>
+        <textarea id="note" class="mono" rows="9" readonly spellcheck="false" aria-label="Vetting note"></textarea>
+      </section>
+    </div>
+  </main>
+
+  <footer class="foot">
+    Data: ESA Gaia Archive (TAP), CDS VizieR (2MASS, AllWISE) and hips2fits. Gaia DR4 reference epoch J2017.5; DR3 J2016.0.
+    Automated screening output; it does not replace visual inspection.
+  </footer>
+  <script type="module" src="/src/main.ts"></script>
+</body>
+</html>
