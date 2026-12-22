@@ -7,6 +7,7 @@ from astrovet_core.utils.logging_utils import log_audit
 
 A_JUPITER_AU = 5.2044
 
+
 def _to_float(val) -> float | None:
     if val is None or getattr(val, "mask", False):
         return None
@@ -18,24 +19,39 @@ def _to_float(val) -> float | None:
     except (TypeError, ValueError):
         return None
 
+
 def compute_tisserand(a_au: float, e: float, inc_deg: float) -> float:
     inc_rad = math.radians(inc_deg)
     term1 = A_JUPITER_AU / a_au
     term2 = 2.0 * math.cos(inc_rad) * math.sqrt(max(0.0, (a_au / A_JUPITER_AU) * (1.0 - e * e)))
     return term1 + term2
 
-def is_near_perihelion(r_helio_au: float | None, q_au: float | None, a_au: float | None, e: float | None) -> tuple[bool, str]:
+
+def is_near_perihelion(
+    r_helio_au: float | None, q_au: float | None, a_au: float | None, e: float | None
+) -> tuple[bool, str]:
     """Evaluate if current heliocentric distance r is within inner 25% of radial span [q, Q]."""
-    if r_helio_au is None or q_au is None or a_au is None or e is None or e >= 1.0:
+    if r_helio_au is None or q_au is None or e is None:
         return False, "Unknown (insufficient ephemeris range)"
+    if e >= 1.0:
+        near = r_helio_au <= q_au * 1.25
+        tag = "Yes" if near else "No"
+        return near, f"{tag} (Hyperbolic/Parabolic e={e:.3f}; r={r_helio_au:.3f} AU vs q={q_au:.3f} AU)"
+    if a_au is None:
+        return False, "Unknown (missing semi-major axis)"
     aphelion_q = a_au * (1.0 + e)
     span = aphelion_q - q_au
     if span <= 0:
         return True, f"Circular orbit (r = {r_helio_au:.3f} AU)"
     frac = (r_helio_au - q_au) / span
     near = frac <= 0.25
-    status = f"Yes (r={r_helio_au:.3f} AU; {frac*100:.0f}% from q={q_au:.3f} to Q={aphelion_q:.3f} AU)" if near else f"No (r={r_helio_au:.3f} AU; {frac*100:.0f}% from q={q_au:.3f} to Q={aphelion_q:.3f} AU)"
+    status = (
+        f"Yes (r={r_helio_au:.3f} AU; {frac*100:.0f}% from q={q_au:.3f} to Q={aphelion_q:.3f} AU)"
+        if near
+        else f"No (r={r_helio_au:.3f} AU; {frac*100:.0f}% from q={q_au:.3f} to Q={aphelion_q:.3f} AU)"
+    )
     return near, status
+
 
 def vet_active_asteroid(designation: str, epoch_utc: str | None = None) -> Dict[str, Any]:
     """Query NASA JPL Horizons for osculating elements + current heliocentric distance at epoch."""
@@ -63,12 +79,14 @@ def vet_active_asteroid(designation: str, epoch_utc: str | None = None) -> Dict[
         tj = compute_tisserand(a_au, e, inc_deg)
         _, peri_status = is_near_perihelion(r_helio_au, q_au, a_au, e)
 
-        if tj <= 2.0:
+        if e >= 1.0:
+            regime = "HYPERBOLIC_OR_INTERSTELLAR_ORBIT"
+        elif tj <= 2.0:
             regime = "HALLEY_TYPE_OR_ISOTROPIC_COMET_LIKE"
         elif tj < 3.0:
             regime = "JUPITER_FAMILY_COMET_LIKE"
         else:
-            regime = "ASTEROIDAL_LIKE_REGIME"
+            regime = "ASTEROIDAL_OR_MBC_REGIME"
 
         res = {
             "designation": designation.strip(),

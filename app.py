@@ -98,7 +98,7 @@ tab1, tab2, tab3, tab4 = st.tabs([
 
 # TAB 1: STELLAR WORKFLOW (DISK DETECTIVE)
 with tab1:
-    c_in, c_wise, c_btn = st.columns([3, 2, 1])
+    c_in, c_wise, c_rel, c_btn = st.columns([2.6, 1.8, 1.6, 1.2])
     with c_in:
         coord_str = st.text_input(
             "ICRS Coordinates (Decimal, `+-`, or Sexagesimal)",
@@ -111,6 +111,13 @@ with tab1:
             value="",
             placeholder="e.g. J231612.26+674919.3",
         )
+    with c_rel:
+        release_choice = st.selectbox(
+            "Gaia Release",
+            options=["Gaia DR4 (Primary)", "Gaia DR3 (Legacy)"],
+            index=0,
+        )
+        prefer_dr4 = release_choice.startswith("Gaia DR4")
     with c_btn:
         st.write("")
         st.write("")
@@ -124,11 +131,14 @@ with tab1:
         try:
             ra, dec, sc = parse_coords(coord_str)
             gal = sc.galactic
-            with st.spinner("Querying Gaia DR3 (15\" Cone), SIMBAD (12\"), VizieR SED & HiPS Surveys..."):
-                res = vet_disk_detective(ra, dec)
+            active_label = "Gaia DR4" if prefer_dr4 else "Gaia DR3"
+            with st.spinner(f"Querying {active_label} (15\" Cone), SIMBAD (12\"), VizieR SED & HiPS Surveys..."):
+                res = vet_disk_detective(ra, dec, prefer_dr4=prefer_dr4)
                 simbad_status = check_simbad_12arcsec(ra, dec)
                 sed_df = build_sed_dataframe(ra, dec, res)
 
+            catalog_used = res.get("catalog_used", active_label)
+            provenance_note = res.get("provenance_note", f"Direct ADQL cone query via {catalog_used}")
             verdict = res.get("verdict", "UNKNOWN")
             ruwe = res.get("ruwe")
             plx = res.get("parallax")
@@ -142,187 +152,6 @@ with tab1:
             outer_neighbors = res.get("outer_neighbors", [])
             t_ra = res.get("target_ra", ra)
             t_dec = res.get("target_dec", dec)
-
-            passed_checks = list(res.get("passed_checks", []))
-            failed_checks = list(res.get("failed_checks", []))
-            missing_checks = list(res.get("missing_checks", []))
-
-            if "No SIMBAD match found" in simbad_status:
-                passed_checks.append("No SIMBAD match found within 12.0 arcsec (manual literature check still recommended)")
-            elif "SIMBAD match found" in simbad_status:
-                failed_checks.append(simbad_status)
-            else:
-                missing_checks.append("Automated SIMBAD 12.0 arcsec cross-match unavailable")
-
-            if verdict in ("PRELIMINARY_CANDIDATE", "POSSIBLE_ASTROMETRIC_ANOMALY") and ruwe is not None:
-                if ruwe > 2.0:
-                    st.error(f"🚩 POSSIBLE ASTROMETRIC ANOMALY (RUWE = {ruwe:.2f} > 2.0) — Additional Review Required (RUWE alone cannot prove or reject binarity).")
-                    tag_str = "#astrometric_anomaly #needs_review"
-                elif ruwe >= 1.4:
-                    st.warning(f"⚠️ BORDERLINE ASTROMETRY (RUWE = {ruwe:.2f} in 1.4–2.0) — Additional Review Required.")
-                    tag_str = "#borderline_ruwe #needs_review"
-                else:
-                    st.info(f"🟡 PRELIMINARY CANDIDATE — Additional Review Required (Astrometrically well-behaved: RUWE = {ruwe:.2f} < 1.40; manual unWISE & SED review pending).")
-                    tag_str = "#preliminary_candidate #needs_visual_review"
-            elif verdict == "INNER_CIRCLE_CONTAMINATION":
-                st.error(f"🟠 INNER CIRCLE CONTAMINATION — Target + {n_extra_inner} extra Gaia source(s) within 5.0\" (#multiple).")
-                tag_str = "#multiple #contamination"
-            elif verdict == "OUTER_CIRCLE_CONTAMINATION":
-                st.warning(f"🟠 OUTER CIRCLE CONTAMINATION — {n_outer} Gaia neighbor(s) in 5.0\"–15.0\" outer annulus (#multiple_outer).")
-                tag_str = "#multiple_outer #contamination"
-            elif verdict == "EXTRAGALACTIC_CANDIDATE":
-                st.warning("🟠 EXTRAGALACTIC CANDIDATE — Elevated Gaia DSC galaxy classifier output (#notround).")
-                tag_str = "#galaxy #notround"
-            else:
-                st.info(f"ℹ️ Preliminary Vetting Status: {verdict} — Additional Review Required")
-                tag_str = "#needs_review"
-
-            if est_dist is not None and plx and e_plx and plx > 0:
-                dist_err = est_dist * (e_plx / plx)
-                dist_pc = f"~{est_dist:.0f} ± {dist_err:.0f} pc"
-            elif est_dist is not None:
-                dist_pc = f"~{est_dist:.0f} pc"
-            else:
-                dist_pc = "Unavailable"
-
-            snr_str = f"Raw Plx/e_Plx: {raw_snr:.1f}σ" if raw_snr is not None else "SNR unavailable"
-            dsc_str = f"DSC GalProb: {gal_prob_pct:.2f}%" if gal_prob_pct is not None else "DSC GalProb: Missing"
-
-            m1, m2, m3, m4, m5 = st.columns(5)
-            m1.metric(
-                "Target + Inner / Outer (5–15\")",
-                f"1+{n_extra_inner} / {n_outer}" if n_inner > 0 else f"0 / {n_outer}",
-                f"Gal b: {gal.b.deg:+.1f}° | {dsc_str}",
-            )
-            m2.metric("Parallax (Plx)", f"{plx:.4f} mas" if plx is not None else "Unavailable", "Cut > 0.50 mas")
-            m3.metric("Parallax Error (e_Plx)", f"± {e_plx:.4f} mas" if e_plx is not None else "Unavailable")
-            m4.metric("Gaia RUWE", f"{ruwe:.2f}" if ruwe is not None else "Unavailable", "Well-behaved < 1.40")
-            m5.metric("Estimated Distance (1/Plx)", dist_pc, snr_str)
-
-            st.caption(
-                "Caveats: 1/Plx distance is a reciprocal-parallax approximation (subject to Lutz-Kelker bias & zero-point offsets); "
-                "Plx > 0.50 mas is a distance-selection cut (not proof of Galactic membership); "
-                "Inner count includes the primary Gaia target; DSC GalProb is a classifier output, not proof of stellar nature."
-            )
-
-            with st.expander(
-                    "📋 Astrometric & Vetting Check Breakdown (Passed / Failed / Missing)",
-                    expanded=True
-            ):
-                chk1, chk2, chk3 = st.columns(3)
-                with chk1:
-                    st.markdown("**✅ Passed Automated Checks**")
-                    for item in passed_checks or ["None"]:
-                        st.markdown(f"- {item}")
-                with chk2:
-                    st.markdown("**❌ Failed Automated Checks**")
-                    for item in failed_checks or ["None"]:
-                        st.markdown(f"- {item}")
-                with chk3:
-                    st.markdown("**⏳ Missing / Manual Checks Required**")
-                    for item in missing_checks or ["None"]:
-                        st.markdown(f"- {item}")
-
-            detected_sources = res.get("detected_sources", [])
-            if detected_sources:
-                with st.expander(
-                        f"🔎 Gaia DR3 Source Evidence Table ({len(detected_sources)} Detected Object(s) in 15.0\" Cone)",
-                        expanded=True
-                ):
-                    st.dataframe(
-                        pd.DataFrame(detected_sources),
-                        use_container_width=True,
-                        hide_index=True
-                    )
-                    st.caption(
-                        "Provenance: Direct ADQL cone query against ESA Gaia DR3 (`gaiadr3.gaia_source`, ICRS J2016.0). Use these exact Source IDs to cross-verify in the ESA Gaia Archive."
-                    )
-
-            st.info(f"📚 **SIMBAD 12.0\" Cross-Match:** {simbad_status}")
-
-            st.divider()
-
-            st.subheader("🌌 Annotated Multi-Wavelength Survey Cutouts (1.8' × 1.8' FOV)")
-            st.caption(
-                f"Center: RA={ra:.6f}°, Dec={dec:+.6f}° | Scale: 0.386\"/px | "
-                "Markers: Cyan '+' = Gaia DR3 Target, Solid Circle = 5.0\" Inner, Dashed Circle = 15.0\" Outer, Orange '◆' = 5\"–15\" Neighbors. "
-                "Note: Lower-resolution WISE W3 brightness alone does not confirm infrared excess without calibrated SED photometry."
-            )
-            surveys = [
-                ("CDS/P/DSS2/color", "1. Optical DSS2 (~0.4–0.9 μm)"),
-                ("CDS/P/2MASS/color", "2. Near-IR 2MASS JHK (1.2–2.2 μm)"),
-                ("CDS/P/allWISE/W1", "3. Mid-IR WISE W1 (3.4 μm)"),
-                ("CDS/P/allWISE/W3", "4. Mid-IR WISE W3 (12 μm)"),
-            ]
-            img_cols = st.columns(4)
-            for idx, (hips_id, label) in enumerate(surveys):
-                c_meta = cached_cutout_meta(hips_id, ra, dec)
-                ann_png = render_annotated_cutout(c_meta, label, t_ra, t_dec, outer_neighbors) if c_meta else None
-                if ann_png is not None:
-                    img_cols[idx].image(
-                        ann_png,
-                        caption=f"Retrieved: {c_meta['retrieved_utc']} | FOV: {c_meta['fov_arcmin']:.1f}'",
-                        use_container_width=True,
-                    )
-                else:
-                    img_cols[idx].warning(f"{label}: Unavailable")
-
-            st.divider()
-
-            st.subheader("📈 Observed Spectral Energy Distribution (SED) & Gaia DR3 CMD")
-            p_col1, p_col2 = st.columns([1.15, 1])
-            target_lbl = wise_id.strip() if wise_id.strip() else f"{ra:.4f}, {dec:+.4f}"
-
-            with p_col1:
-                sed_png = render_sed_plot(sed_df, target_lbl)
-                if sed_png:
-                    st.image(sed_png, use_container_width=True)
-                    with st.expander("View Measured Photometry Table (Gaia + 2MASS + AllWISE)"):
-                        st.dataframe(sed_df, use_container_width=True)
-                else:
-                    st.info("Calibrated VizieR SED photometry unavailable for these coordinates.")
-
-            with p_col2:
-                hr_png = render_hr_diagram(res, target_lbl)
-                if hr_png:
-                    st.image(hr_png, use_container_width=True)
-                else:
-                    st.info("Insufficient Gaia G/BP/RP or positive parallax for CMD.")
-
-            st.divider()
-
-            c_atlas, c_talk = st.columns([1.15, 1])
-            with c_atlas:
-                st.subheader("🛰️ Interactive Sky Browsers (Full-Sky)")
-                atlas_tab1, atlas_tab2 = st.tabs(["PanSTARRS DR1 / Optical", "unWISE W1/W2 Infrared"])
-                with atlas_tab1:
-                    ps_survey = "P%2FPanSTARRS%2FDR1%2Fcolor-z-zg-g" if dec > -30.0 else "P%2FDSS2%2Fcolor"
-                    aladin_opt = "".join(["https://", "aladin.cds.", "unistra.fr", f"/AladinLite/?target={ra}%20{dec}&fov=0.03&survey={ps_survey}"])
-                    components.iframe(aladin_opt, height=370)
-                with atlas_tab2:
-                    aladin_ir = "".join(["https://", "aladin.cds.", "unistra.fr", f"/AladinLite/?target={ra}%20{dec}&fov=0.03&survey=P%2FunWISE%2Fcolor-W2-W1W2-W1"])
-                    components.iframe(aladin_ir, height=370)
-
-            with c_talk:
-                st.subheader("📋 Zooniverse Talk & Preliminary Vetting Note")
-                plx_line = f"{plx:.4f} ± {e_plx:.4f} mas (est. {dist_pc})" if (plx is not None and e_plx is not None) else "Unavailable"
-                ruwe_line = f"{ruwe:.2f}" if ruwe is not None else "Unavailable"
-                header_id = f"**WISE ID:** {wise_id.strip()} | " if wise_id.strip() else ""
-                talk_note = (
-                    f"{header_id}**Coords:** {ra:.7f}, {dec:+.7f}\n"
-                    f"- **Automated Status:** {verdict} (Additional manual review required)\n"
-                    f"- **SIMBAD (12\"):** {simbad_status}\n"
-                    f"- **Gaia DR3:** Plx = {plx_line} | **RUWE = {ruwe_line}** | Detections: 1 target + {n_extra_inner} inner (5\"), {n_outer} outer (5–15\")\n"
-                    f"- **Data Loaded:** Automated DSS2/2MASS/WISE cutouts & observed SED retrieved (manual visual review pending). {tag_str}"
-                )
-                st.code(talk_note, language="markdown")
-
-                sim_direct = "".join(["https://", "simbad.cfa.", "harvard.edu", f"/simbad/sim-coo?Coord={ra}+{dec}&Radius=12&Radius.unit=arcsec"])
-                st.markdown(f"🔍 [Verify in SIMBAD Web]({sim_direct})  |  📝 [Open TYGO Submission Form]({tygo_home})")
-                st.warning("Complete all manual visual checks (unWISE1–3 outer-circle bleed, PanSTARRS/SkyMapper morphology, and calibrated IR excess) before TYGO submission.")
-
-        except Exception as e:
-            st.error(f"Stellar Vetting Error: {e}")
 
 # TAB 2: SOLAR-SYSTEM WORKFLOW — ACTIVE ASTEROIDS
 with tab2:
