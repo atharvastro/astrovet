@@ -1,5 +1,4 @@
-import { ENDPOINTS, type Release } from './config';
-
+import { type Release } from './config';
 export interface GaiaSource {
   sourceId: string;
   ra: number; dec: number;
